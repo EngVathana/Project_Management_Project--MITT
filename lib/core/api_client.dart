@@ -14,11 +14,12 @@ class ApiFailure implements Exception {
 }
 
 class ApiClient {
-  ApiClient({http.Client? client, String? base})
+  ApiClient({http.Client? client, String? base, this.shopperWeb = false})
     : httpClient = client ?? http.Client(),
       base = base ?? _base();
   final http.Client httpClient;
   final String base;
+  final bool shopperWeb;
   String? token;
 
   static String _base() {
@@ -43,6 +44,7 @@ class ApiClient {
   }) async {
     final request = http.Request(method, url(path, query))
       ..headers['accept'] = 'application/json';
+    if (kIsWeb && shopperWeb) request.headers['x-mitt-client'] = 'shopper';
     if (token != null) request.headers['authorization'] = 'Bearer $token';
     if (checkoutKey != null) request.headers['idempotency-key'] = checkoutKey;
     if (body != null) {

@@ -43,7 +43,7 @@ class _ShopperViewState extends State<ShopperView> {
             0 => store == null ? storefronts() : storefront(),
             1 => cartView(),
             2 => orderView(),
-            _ => AccountView(session: widget.session),
+            _ => ProfileView(session: widget.session),
           },
         ),
         NavigationBar(

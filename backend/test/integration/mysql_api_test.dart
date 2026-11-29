@@ -43,12 +43,14 @@ void main() {
       String? key,
       String? cookie,
       String? requestOrigin,
+      bool shopperWeb = false,
     }) async {
       final request = http.Request(method, Uri.parse('$origin$path'))
         ..headers['accept'] = 'application/json';
       if (token != null) request.headers['authorization'] = 'Bearer $token';
       if (key != null) request.headers['idempotency-key'] = key;
       if (cookie != null) request.headers['cookie'] = cookie;
+      if (shopperWeb) request.headers['x-mitt-client'] = 'shopper';
       if (requestOrigin != null) request.headers['origin'] = requestOrigin;
       if (payload != null) {
         request.headers['content-type'] = 'application/json';
@@ -656,6 +658,43 @@ void main() {
         final setCookie = webLogin.headers['set-cookie']!;
         expect(setCookie, contains('HttpOnly'));
         final cookie = setCookie.split(';').first;
+        final shopperLogin = await call(
+          'POST',
+          '/auth/login',
+          shopperWeb: true,
+          requestOrigin: origin,
+          payload: {
+            'client': 'web',
+            'phone': phone,
+            'password': 'replacement-password',
+          },
+        );
+        body(shopperLogin, 200);
+        final shopperCookie = shopperLogin.headers['set-cookie']!
+            .split(';')
+            .first;
+        expect(shopperCookie, startsWith('mitt_shopper_session='));
+        final bothCookies = '$cookie; $shopperCookie';
+        body(
+          await call('GET', '/auth/me', cookie: bothCookies, shopperWeb: true),
+          200,
+        );
+        final shopperLogout = await call(
+          'POST',
+          '/auth/logout',
+          cookie: bothCookies,
+          requestOrigin: origin,
+          shopperWeb: true,
+        );
+        body(shopperLogout, 200);
+        expect(
+          shopperLogout.headers['set-cookie'],
+          startsWith('mitt_shopper_session=;'),
+        );
+        body(
+          await call('GET', '/auth/me', cookie: bothCookies, shopperWeb: true),
+          401,
+        );
         body(
           await call(
             'POST',

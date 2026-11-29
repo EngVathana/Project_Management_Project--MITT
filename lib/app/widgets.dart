@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
+import 'dashboard.dart';
 
 void notify(BuildContext context, String message) =>
     ScaffoldMessenger.of(context)
@@ -156,10 +157,12 @@ class OrderTile extends StatelessWidget {
     this.order, {
     super.key,
     this.seller = false,
+    this.working = false,
     required this.act,
   });
   final Json order;
   final bool seller;
+  final bool working;
   final Future<void> Function(String action) act;
   @override
   Widget build(BuildContext context) {
@@ -176,6 +179,72 @@ class OrderTile extends StatelessWidget {
       (sum, item) =>
           sum + (item['quantity'] as int) * (item['unit_price_minor'] as int),
     );
+    if (seller) {
+      final theme = Theme.of(context);
+      return DashboardSurface(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const DashboardIcon(Icons.receipt_long_outlined),
+                  Text(
+                    'Order #${order['id']}',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  DashboardStatus(status),
+                ],
+              ),
+              const SizedBox(height: 12),
+              for (final item in lines)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text('${item['quantity']} × ${item['name']}'),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        money(
+                          (item['quantity'] as int) *
+                              (item['unit_price_minor'] as int),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const Divider(height: 24),
+              Wrap(
+                spacing: 20,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Total ${money(total)}',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (action.isNotEmpty)
+                    FilledButton(
+                      onPressed: working ? null : () => act(action),
+                      child: Text(label),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),

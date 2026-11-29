@@ -63,12 +63,20 @@ class Api {
   final bool secureCookie;
   final String? origin;
 
-  String? cookieToken(Request request) => request.headers['cookie']
-      ?.split(';')
-      .map((value) => value.trim())
-      .where((value) => value.startsWith('mitt_session='))
-      .firstOrNull
-      ?.substring('mitt_session='.length);
+  String sessionCookieName(Request request) =>
+      request.headers['x-mitt-client'] == 'shopper'
+      ? 'mitt_shopper_session'
+      : 'mitt_session';
+
+  String? cookieToken(Request request) {
+    final prefix = '${sessionCookieName(request)}=';
+    return request.headers['cookie']
+        ?.split(';')
+        .map((value) => value.trim())
+        .where((value) => value.startsWith(prefix))
+        .firstOrNull
+        ?.substring(prefix.length);
+  }
 
   String? token(Request request) {
     final authorization = request.headers['authorization'];
@@ -87,8 +95,8 @@ class Api {
       forbidden();
   }
 
-  String sessionCookie(String value, int maxAge) =>
-      'mitt_session=$value; Path=/; HttpOnly; SameSite=Strict; Max-Age=$maxAge${secureCookie ? '; Secure' : ''}';
+  String sessionCookie(Request request, String value, int maxAge) =>
+      '${sessionCookieName(request)}=$value; Path=/; HttpOnly; SameSite=Strict; Max-Age=$maxAge${secureCookie ? '; Secure' : ''}';
 
   int param(Request request, String field) => id(request.params[field]!);
   int? queryId(Request request, String field) {
@@ -116,7 +124,7 @@ class Api {
       return browser
           ? json(
               user.user,
-              headers: {'set-cookie': sessionCookie(session, 604800)},
+              headers: {'set-cookie': sessionCookie(request, session, 604800)},
             )
           : json({...user.user, 'token': session});
     });
@@ -126,11 +134,17 @@ class Api {
     );
     router.post('/auth/logout', (Request request) async {
       await accounts.logout(token(request));
-      return json({'ok': true}, headers: {'set-cookie': sessionCookie('', 0)});
+      return json(
+        {'ok': true},
+        headers: {'set-cookie': sessionCookie(request, '', 0)},
+      );
     });
     router.post('/auth/password', (Request request) async {
       await accounts.changePassword(await readJson(request));
-      return json({'ok': true}, headers: {'set-cookie': sessionCookie('', 0)});
+      return json(
+        {'ok': true},
+        headers: {'set-cookie': sessionCookie(request, '', 0)},
+      );
     });
 
     router.get(

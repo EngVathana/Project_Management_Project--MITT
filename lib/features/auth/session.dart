@@ -2,14 +2,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/api_client.dart';
+import 'browser_sign_out.dart' as browser;
 
 class AuthRepository {
-  AuthRepository(this.api);
+  AuthRepository(this.api, {this.portal = false});
   final ApiClient api;
+  final bool portal;
   final _storage = const FlutterSecureStorage();
   static const _tokenKey = 'mitt_session';
+  String get _signOutKey =>
+      portal ? 'mitt_portal_signed_out' : 'mitt_shopper_signed_out';
 
   Future<Json?> restore() async {
+    if (kIsWeb && browser.wasSignedOut(_signOutKey)) return null;
     if (!kIsWeb) api.token = await _storage.read(key: _tokenKey);
     if (!kIsWeb && api.token == null) return null;
     try {
@@ -31,7 +36,9 @@ class AuthRepository {
         'client': kIsWeb ? 'web' : 'mobile',
       },
     );
-    if (!kIsWeb) {
+    if (kIsWeb) {
+      browser.setSignedOut(_signOutKey, false);
+    } else {
       api.token = user.remove('token') as String;
       await _storage.write(key: _tokenKey, value: api.token);
     }
@@ -77,9 +84,18 @@ class AuthRepository {
     await clearToken();
   }
 
-  Future<void> logout() async {
-    await api.object('POST', '/auth/logout', body: {});
-    await clearToken();
+  Future<bool> logout() async {
+    // A failed browser request cannot expire the HttpOnly cookie. Remember
+    // the local sign-out so a reload does not restore that session in MITT.
+    if (kIsWeb) browser.setSignedOut(_signOutKey, true);
+    try {
+      await api.object('POST', '/auth/logout', body: {});
+      return true;
+    } on ApiFailure {
+      return false;
+    } finally {
+      await clearToken();
+    }
   }
 
   Future<void> clearToken() async {
@@ -95,6 +111,7 @@ class Session extends ChangeNotifier {
   Json? user;
   bool loading = true;
   String? restoreError;
+  String? signedOutNotice;
   bool _disposed = false;
 
   bool accepts(Json user) => portal
@@ -129,11 +146,31 @@ class Session extends ChangeNotifier {
       );
     }
     user = signedIn;
+    signedOutNotice = null;
     _update();
   }
 
   Future<void> logout() async {
-    await repository.logout();
+    try {
+      final revoked = await repository.logout();
+      signedOutNotice = revoked ? null : 'Signed out on this device. MITT could not confirm server sign-out.';
+    } finally {
+      user = null;
+      _update();
+    }
+  }
+
+  Future<void> changePassword(
+    String current,
+    String next,
+    String confirmation,
+  ) async {
+    final phone = user?['phone'] as String?;
+    if (phone == null) {
+      throw const ApiFailure('Sign in to change your password.');
+    }
+    await repository.changePassword(phone, current, next, confirmation);
+    signedOutNotice = 'Password changed. Sign in with your new password.';
     user = null;
     _update();
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/dashboard.dart';
 import '../../app/widgets.dart';
 import '../../core/api_client.dart';
 import '../../core/files_native.dart'
@@ -16,6 +17,11 @@ class AdminView extends StatefulWidget {
 }
 
 class _AdminViewState extends State<AdminView> {
+  static const destinations = [
+    (label: 'Users', icon: Icons.people_outline),
+    (label: 'Store requests', icon: Icons.fact_check_outlined),
+    (label: 'Categories', icon: Icons.category_outlined),
+  ];
   late final model = AdminViewModel(widget.repository);
   AdminRepository get repo => widget.repository;
   final search = TextEditingController();
@@ -40,121 +46,179 @@ class _AdminViewState extends State<AdminView> {
   Widget build(BuildContext context) =>
       ListenableBuilder(listenable: model, builder: (_, _) => body());
 
-  Widget body() => Column(
+  Widget body() => Dashboard(
+    destinations: destinations,
+    selected: tab,
+    onSelect: model.show,
+    working: working,
+    child: AsyncPanel(
+      future: model.records,
+      retry: model.reload,
+      builder: (items) => switch (tab) {
+        0 => users(items),
+        1 => applications(items),
+        _ => categories(items),
+      },
+    ),
+  );
+
+  Widget users(List<Json> items) => DashboardPage(
+    title: 'User management',
+    description: 'Find pet-owner and store accounts and manage access.',
+    metrics: [
+      (label: 'Results shown', value: items.length, icon: Icons.people_outline),
+      (
+        label: 'Banned in results',
+        value: items.where((item) => item['banned_until'] != null).length,
+        icon: Icons.block_outlined,
+      ),
+    ],
     children: [
-      Material(
-        color: Colors.white,
+      DashboardSurface(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.all(14),
           child: Wrap(
-            spacing: 8,
+            spacing: 12,
+            runSpacing: 12,
             children: [
-              for (final (index, label) in [
-                'Users',
-                'Store requests',
-                'Categories',
-              ].indexed)
-                ChoiceChip(
-                  label: Text(label),
-                  selected: tab == index,
-                  onSelected: working ? null : (_) => model.show(index),
+              SizedBox(
+                width: 320,
+                child: TextField(
+                  controller: search,
+                  maxLength: 100,
+                  onSubmitted: working ? null : (_) => query(),
+                  decoration: InputDecoration(
+                    labelText: 'Search name or phone',
+                    counterText: '',
+                    suffixIcon: IconButton(
+                      tooltip: 'Search users',
+                      onPressed: working ? null : query,
+                      icon: const Icon(Icons.search),
+                    ),
+                  ),
                 ),
+              ),
+              SizedBox(
+                width: 194,
+                child: DropdownButtonFormField<String>(
+                  initialValue: role ?? '',
+                  decoration: const InputDecoration(labelText: 'Account type'),
+                  onChanged: working
+                      ? null
+                      : (value) => model.query(
+                          search: search.text.trim(),
+                          role: value == '' ? null : value,
+                        ),
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('All users')),
+                    DropdownMenuItem(
+                      value: 'pet_owner',
+                      child: Text('Pet owners'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'store_owner',
+                      child: Text('Pet stores'),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
       ),
-      if (working) const LinearProgressIndicator(),
-      Expanded(
-        child: AsyncPanel(
-          future: model.records,
-          retry: model.reload,
-          builder: (items) => switch (tab) {
-            0 => users(items),
-            1 => applications(items),
-            _ => categories(items),
-          },
-        ),
-      ),
-    ],
-  );
-
-  Widget users(List<Json> items) => PageList(
-    children: [
-      const SectionTitle('Manage users'),
-      TextField(
-        controller: search,
-        maxLength: 100,
-        onSubmitted: working ? null : (_) => query(),
-        decoration: InputDecoration(
-          labelText: 'Search name or phone',
-          suffixIcon: IconButton(
-            tooltip: 'Search users',
-            onPressed: working ? null : () => query(),
-            icon: const Icon(Icons.search),
-          ),
-        ),
-      ),
-      DropdownButton<String>(
-        value: role ?? '',
-        onChanged: working
-            ? null
-            : (value) => model.query(
-                search: search.text.trim(),
-                role: value!.isEmpty ? null : value,
+      const SizedBox(height: 12),
+      ...dashboardRows(
+        icon: Icons.people_outline,
+        empty: 'No users match your search.',
+        rows: [
+          for (final item in items)
+            ListTile(
+              leading: DashboardIcon(
+                item['role'] == 'store_owner'
+                    ? Icons.storefront_outlined
+                    : Icons.person_outline,
               ),
-        items: const [
-          DropdownMenuItem(value: '', child: Text('All users')),
-          DropdownMenuItem(value: 'pet_owner', child: Text('Pet owners')),
-          DropdownMenuItem(value: 'store_owner', child: Text('Pet stores')),
+              isThreeLine: true,
+              title: Text(item['name'] as String),
+              subtitle: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    "${statusLabel(item['role'] as String)} · ${item['phone']}",
+                  ),
+                  DashboardStatus(
+                    item['banned_until'] == null ? 'active' : 'banned',
+                  ),
+                ],
+              ),
+              trailing: PopupMenuButton<String>(
+                enabled: !working,
+                tooltip: 'Ban user',
+                onSelected: (value) async {
+                  final approved = await confirm(
+                    context,
+                    'Ban ${item['name']} for one $value?',
+                    'Confirm ban',
+                  );
+                  if (approved && mounted) {
+                    await edit(() => repo.ban(item['id'] as int, value));
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'day', child: Text('Ban for 1 day')),
+                  PopupMenuItem(value: 'week', child: Text('Ban for 1 week')),
+                  PopupMenuItem(value: 'month', child: Text('Ban for 1 month')),
+                ],
+              ),
+            ),
         ],
       ),
-      if (items.isEmpty) const Text('No users match your search.'),
-      for (final item in items)
-        Card(
-          child: ListTile(
-            title: Text(item['name'] as String),
-            subtitle: Text(
-              "${statusLabel(item['role'] as String)} · ${item['phone']} · ${item['banned_until'] == null ? 'Active' : 'Banned'}",
-            ),
-            trailing: PopupMenuButton<String>(
-              enabled: !working,
-              tooltip: 'Ban user',
-              onSelected: (value) async {
-                final approved = await confirm(
-                  context,
-                  'Ban ${item['name']} for one $value?',
-                  'Confirm ban',
-                );
-                if (approved && mounted) {
-                  await edit(() => repo.ban(item['id'] as int, value));
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'day', child: Text('Ban for 1 day')),
-                PopupMenuItem(value: 'week', child: Text('Ban for 1 week')),
-                PopupMenuItem(value: 'month', child: Text('Ban for 1 month')),
-              ],
-            ),
-          ),
-        ),
     ],
   );
 
-  Widget applications(List<Json> items) => PageList(
+  Widget applications(List<Json> items) => DashboardPage(
+    title: 'Store requests',
+    description:
+        'Review submitted licenses and decide which stores can sell on MITT.',
+    metrics: [
+      (
+        label: 'Pending review',
+        value: items.where((item) => item['status'] == 'pending').length,
+        icon: Icons.schedule,
+      ),
+      (
+        label: 'Approved',
+        value: items.where((item) => item['status'] == 'approved').length,
+        icon: Icons.verified_outlined,
+      ),
+      (
+        label: 'Rejected',
+        value: items.where((item) => item['status'] == 'rejected').length,
+        icon: Icons.block_outlined,
+      ),
+    ],
     children: [
-      const SectionTitle('Store requests'),
-      if (items.isEmpty) const Text('No applications yet.'),
-      for (final item in items)
-        Card(
-          child: ListTile(
-            title: Text(item['name'] as String),
-            subtitle: Text(statusLabel(item['status'] as String)),
-            trailing: TextButton(
-              onPressed: working ? null : () => review(item),
-              child: const Text('View license'),
+      ...dashboardRows(
+        icon: Icons.fact_check_outlined,
+        empty: 'No applications yet.',
+        rows: [
+          for (final item in items)
+            ListTile(
+              leading: const DashboardIcon(Icons.storefront_outlined),
+              title: Text(item['name'] as String),
+              subtitle: Align(
+                alignment: Alignment.centerLeft,
+                child: DashboardStatus(item['status'] as String),
+              ),
+              trailing: TextButton(
+                onPressed: working ? null : () => review(item),
+                child: const Text('View license'),
+              ),
             ),
-          ),
-        ),
+        ],
+      ),
     ],
   );
 
@@ -164,11 +228,14 @@ class _AdminViewState extends State<AdminView> {
     final result = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
+        icon: const Icon(Icons.assignment_outlined),
         title: Text(item['name'] as String),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              DashboardStatus(item['status'] as String),
+              const SizedBox(height: 12),
               Text(filename),
               if (RegExp(
                 r'\.(jpe?g|png)$',
@@ -211,41 +278,49 @@ class _AdminViewState extends State<AdminView> {
     }
   }
 
-  Widget categories(List<Json> items) => PageList(
+  Widget categories(List<Json> items) => DashboardPage(
+    title: 'Platform categories',
+    description: 'Organize products so shoppers can find what they need.',
+    action: FilledButton.icon(
+      onPressed: working ? null : () => categoryForm(),
+      icon: const Icon(Icons.add),
+      label: const Text('Add category'),
+    ),
+    metrics: [
+      (label: 'Categories', value: items.length, icon: Icons.category_outlined),
+    ],
     children: [
-      const SectionTitle('Platform categories'),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FilledButton(
-          onPressed: working ? null : () => categoryForm(),
-          child: const Text('Add category'),
-        ),
-      ),
-      for (final item in items)
-        Card(
-          child: ListTile(
-            title: Text(item['name'] as String),
-            trailing: PopupMenuButton<String>(
-              enabled: !working,
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(value: 'delete', child: Text('Delete')),
-              ],
-              onSelected: (value) async {
-                if (value == 'edit') {
-                  await categoryForm(item);
-                } else if (await confirm(
-                      context,
-                      'Delete ${item['name']}?',
-                      'Delete',
-                    ) &&
-                    mounted) {
-                  await edit(() => repo.deleteCategory(item['id'] as int));
-                }
-              },
+      ...dashboardRows(
+        icon: Icons.category_outlined,
+        empty: 'No categories yet.',
+        rows: [
+          for (final item in items)
+            ListTile(
+              leading: const DashboardIcon(Icons.label_outline),
+              title: Text(item['name'] as String),
+              trailing: PopupMenuButton<String>(
+                enabled: !working,
+                tooltip: 'Manage category',
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+                onSelected: (value) async {
+                  if (value == 'edit') {
+                    await categoryForm(item);
+                  } else if (await confirm(
+                        context,
+                        'Delete ${item['name']}?',
+                        'Delete',
+                      ) &&
+                      mounted) {
+                    await edit(() => repo.deleteCategory(item['id'] as int));
+                  }
+                },
+              ),
             ),
-          ),
-        ),
+        ],
+      ),
     ],
   );
 

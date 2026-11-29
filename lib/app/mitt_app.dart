@@ -9,7 +9,6 @@ import '../features/shopper/shopper_repository.dart';
 import '../features/shopper/shopper_view.dart';
 import '../features/store_owner/seller_repository.dart';
 import '../features/store_owner/seller_view.dart';
-import 'widgets.dart';
 
 class MittApp extends StatefulWidget {
   const MittApp({super.key, this.portal = false, this.client});
@@ -20,17 +19,27 @@ class MittApp extends StatefulWidget {
 }
 
 class _MittAppState extends State<MittApp> {
-  late final api = widget.client ?? ApiClient();
-  late final session = Session(AuthRepository(api), portal: widget.portal);
+  late final api = widget.client ?? ApiClient(shopperWeb: !widget.portal);
+  late final session = Session(
+    AuthRepository(api, portal: widget.portal),
+    portal: widget.portal,
+  );
+  bool showPortalAccount = false;
 
   @override
   void initState() {
     super.initState();
+    session.addListener(resetPortalAccount);
     session.restore();
+  }
+
+  void resetPortalAccount() {
+    if (session.user == null) showPortalAccount = false;
   }
 
   @override
   void dispose() {
+    session.removeListener(resetPortalAccount);
     session.dispose();
     if (widget.client == null) api.close();
     super.dispose();
@@ -62,6 +71,12 @@ class _MittAppState extends State<MittApp> {
           final role = session.user?['role'];
           return Scaffold(
             appBar: AppBar(
+              leading: showPortalAccount
+                  ? BackButton(
+                      onPressed: () =>
+                          setState(() => showPortalAccount = false),
+                    )
+                  : null,
               backgroundColor: Colors.white,
               title: Row(
                 children: [
@@ -77,21 +92,16 @@ class _MittAppState extends State<MittApp> {
                 ],
               ),
               actions: [
-                if (widget.portal && role != null)
+                if (widget.portal && role != null && !showPortalAccount)
                   IconButton(
-                    tooltip: 'Sign out',
-                    onPressed: () => perform(context, session.logout),
-                    icon: const Icon(Icons.logout),
+                    tooltip: 'Account',
+                    onPressed: () => setState(() => showPortalAccount = true),
+                    icon: const Icon(Icons.account_circle_outlined),
                   ),
               ],
             ),
             body: session.loading
                 ? const Center(child: CircularProgressIndicator())
-                : !widget.portal
-                ? ShopperView(
-                    repository: ShopperRepository(api),
-                    session: session,
-                  )
                 : session.restoreError != null
                 ? Center(
                     child: Column(
@@ -105,13 +115,26 @@ class _MittAppState extends State<MittApp> {
                       ],
                     ),
                   )
-                : switch (role) {
-                    'store_owner' => SellerView(
-                      repository: SellerRepository(api),
-                    ),
-                    'admin' => AdminView(repository: AdminRepository(api)),
-                    _ => AccountView(session: session),
-                  },
+                : role == null
+                ? AccountView(session: session)
+                : !widget.portal
+                ? ShopperView(
+                    repository: ShopperRepository(api),
+                    session: session,
+                  )
+                : IndexedStack(
+                    index: showPortalAccount ? 1 : 0,
+                    children: [
+                      if (role == 'store_owner')
+                        SellerView(repository: SellerRepository(api))
+                      else
+                        AdminView(repository: AdminRepository(api)),
+                      if (showPortalAccount)
+                        ProfileView(session: session)
+                      else
+                        const SizedBox.shrink(),
+                    ],
+                  ),
           );
         },
       ),

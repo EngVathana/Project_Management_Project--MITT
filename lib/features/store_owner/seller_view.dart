@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/dashboard.dart';
 import '../../app/widgets.dart';
 import '../../core/api_client.dart';
 import '../../core/files_native.dart'
@@ -17,6 +18,12 @@ class SellerView extends StatefulWidget {
 }
 
 class _SellerViewState extends State<SellerView> {
+  static const destinations = [
+    (label: 'Products', icon: Icons.inventory_2_outlined),
+    (label: 'Stock', icon: Icons.warehouse_outlined),
+    (label: 'Deliveries', icon: Icons.local_shipping_outlined),
+    (label: 'Registration', icon: Icons.storefront_outlined),
+  ];
   late final model = SellerViewModel(widget.repository);
   SellerRepository get repo => widget.repository;
   int? get store => model.store;
@@ -47,82 +54,90 @@ class _SellerViewState extends State<SellerView> {
     future: model.stores,
     retry: model.refreshStores,
     builder: (owned) {
-      final tabs = ['Products', 'Stock', 'Deliveries', 'Registration'];
       final approved = owned.where((item) => item['status'] == 'approved');
-      return Column(
-        children: [
-          Material(
-            color: Colors.white,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  IconButton(
-                    tooltip: 'Refresh stores',
-                    onPressed: working ? null : model.refreshStores,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                  if (approved.isNotEmpty)
-                    DropdownButton<int>(
-                      value: store,
-                      onChanged: working ? null : model.selectStore,
-                      items: [
-                        for (final item in approved)
-                          DropdownMenuItem(
-                            value: item['id'] as int,
-                            child: Text(item['name'] as String),
-                          ),
-                      ],
-                    ),
-                  for (var index = 0; index < tabs.length; index++)
-                    ChoiceChip(
-                      label: Text(tabs[index]),
-                      selected: tab == index,
-                      onSelected: working ? null : (_) => model.show(index),
-                    ),
-                ],
+      return Dashboard(
+        destinations: destinations,
+        selected: store == null ? 3 : tab,
+        unavailable: store == null ? const {0, 1, 2} : const {},
+        onSelect: model.show,
+        working: working,
+        storePicker: Row(
+          children: [
+            if (approved.isNotEmpty)
+              Expanded(
+                child: DropdownButtonFormField<int>(
+                  key: ValueKey(store),
+                  initialValue: store,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Active store'),
+                  onChanged: working ? null : model.selectStore,
+                  items: [
+                    for (final item in approved)
+                      DropdownMenuItem(
+                        value: item['id'] as int,
+                        child: Text(
+                          item['name'] as String,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                ),
               ),
+            IconButton(
+              tooltip: 'Refresh stores',
+              onPressed: working ? null : model.refreshStores,
+              icon: const Icon(Icons.refresh),
             ),
-          ),
-          if (working) const LinearProgressIndicator(),
-          Expanded(
-            child: tab == 3 || store == null
-                ? registration(owned)
-                : AsyncPanel(
-                    future: model.records!,
-                    retry: model.refreshRecords,
-                    builder: (items) => switch (tab) {
-                      0 => products(items),
-                      1 => stock(items),
-                      _ => deliveries(items),
-                    },
-                  ),
-          ),
-        ],
+          ],
+        ),
+        child: tab == 3 || store == null
+            ? registration(owned)
+            : AsyncPanel(
+                future: model.records!,
+                retry: model.refreshRecords,
+                builder: (items) => switch (tab) {
+                  0 => products(items),
+                  1 => stock(items),
+                  _ => deliveries(items),
+                },
+              ),
       );
     },
   );
 
-  Widget registration(List<Json> owned) => PageList(
-    children: [
-      const SectionTitle('Store registration'),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FilledButton(
-          onPressed: working ? null : register,
-          child: const Text('Register a store'),
-        ),
+  Widget registration(List<Json> owned) => DashboardPage(
+    title: 'Store registration',
+    description: 'Submit a business license and track approval for each store.',
+    action: FilledButton.icon(
+      onPressed: working ? null : register,
+      icon: const Icon(Icons.add_business_outlined),
+      label: const Text('Register a store'),
+    ),
+    metrics: [
+      (
+        label: 'Approved stores',
+        value: owned.where((item) => item['status'] == 'approved').length,
+        icon: Icons.verified_outlined,
       ),
-      for (final item in owned)
-        Card(
-          child: ListTile(
-            title: Text(item['name'] as String),
-            trailing: Chip(label: Text(statusLabel(item['status'] as String))),
-          ),
-        ),
+      (
+        label: 'Pending review',
+        value: owned.where((item) => item['status'] == 'pending').length,
+        icon: Icons.schedule,
+      ),
+    ],
+    children: [
+      ...dashboardRows(
+        icon: Icons.storefront_outlined,
+        empty: 'Register your first store to start selling on MITT.',
+        rows: [
+          for (final item in owned)
+            ListTile(
+              leading: const DashboardIcon(Icons.storefront_outlined),
+              title: Text(item['name'] as String),
+              trailing: DashboardStatus(item['status'] as String),
+            ),
+        ],
+      ),
     ],
   );
 
@@ -147,47 +162,74 @@ class _SellerViewState extends State<SellerView> {
     }, reloadStores: true);
   }
 
-  Widget products(List<Json> items) => PageList(
-    children: [
-      const SectionTitle('Products'),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FilledButton.icon(
-          onPressed: working ? null : () => edit(),
-          icon: const Icon(Icons.add),
-          label: const Text('Add product'),
-        ),
+  Widget products(List<Json> items) => DashboardPage(
+    title: 'Product catalog',
+    description: 'Manage listings, prices, and photos for your active store.',
+    action: FilledButton.icon(
+      onPressed: working ? null : () => edit(),
+      icon: const Icon(Icons.add),
+      label: const Text('Add product'),
+    ),
+    metrics: [
+      (
+        label: 'Products listed',
+        value: items.length,
+        icon: Icons.inventory_2_outlined,
       ),
-      if (items.isEmpty) const Text('No products yet.'),
-      for (final item in items)
-        Card(
-          child: ListTile(
-            leading: ProductPhoto(api: repo.api, id: item['photo_id'] as int?),
-            title: Text(item['name'] as String),
-            subtitle: Text(
-              "${item['description']} · ${money(item['price_minor'] as int)}",
+    ],
+    children: [
+      ...dashboardRows(
+        icon: Icons.inventory_2_outlined,
+        empty: 'No products yet. Add your first product to start your catalog.',
+        rows: [
+          for (final item in items)
+            ListTile(
+              leading: ProductPhoto(
+                api: repo.api,
+                id: item['photo_id'] as int?,
+              ),
+              title: Text(item['name'] as String),
+              isThreeLine: true,
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    money(item['price_minor'] as int),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    item['description'] as String,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+              trailing: PopupMenuButton<String>(
+                enabled: !working,
+                tooltip: 'Manage product',
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+                onSelected: (value) async {
+                  if (value == 'edit') {
+                    await edit(item);
+                  } else if (await confirm(
+                        context,
+                        'Delete ${item['name']}?',
+                        'Delete',
+                      ) &&
+                      mounted) {
+                    await change(() => repo.archive(store!, item['id'] as int));
+                  }
+                },
+              ),
             ),
-            trailing: PopupMenuButton<String>(
-              enabled: !working,
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(value: 'delete', child: Text('Delete')),
-              ],
-              onSelected: (value) async {
-                if (value == 'edit') {
-                  await edit(item);
-                } else if (await confirm(
-                      context,
-                      'Delete ${item['name']}?',
-                      'Delete',
-                    ) &&
-                    mounted) {
-                  await change(() => repo.archive(store!, item['id'] as int));
-                }
-              },
-            ),
-          ),
-        ),
+        ],
+      ),
     ],
   );
 
@@ -219,80 +261,140 @@ class _SellerViewState extends State<SellerView> {
     });
   }
 
-  Widget stock(List<Json> items) => PageList(
-    children: [
-      const SectionTitle('Stock'),
-      if (items.isEmpty) const Text('Add a product to start managing stock.'),
-      for (final item in items)
-        Card(
-          child: ListTile(
-            title: Text(item['name'] as String),
-            subtitle: Text('${item['stock']} units in stock'),
-            trailing: PopupMenuButton<String>(
-              enabled: !working,
-              tooltip: 'Manage stock',
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'add', child: Text('Add stock')),
-                PopupMenuItem(value: 'set', child: Text('Edit stock')),
-                PopupMenuItem(value: 'clear', child: Text('Clear stock')),
-              ],
-              onSelected: (action) async {
-                final storeId = store!;
-                final int amount;
-                if (action == 'clear') {
-                  if (!await confirm(
-                    context,
-                    'Clear stock for ${item['name']}?',
-                    'Clear stock',
-                  )) {
-                    return;
-                  }
-                  amount = 0;
-                } else {
-                  final adding = action == 'add';
-                  final units = await prompt(
-                    context,
-                    adding ? 'Add stock' : 'Edit stock',
-                    adding ? 'Units to add' : 'Units in stock',
-                    initial: adding ? '' : '${item['stock']}',
-                    validate: (value) {
-                      final quantity = int.tryParse(value) ?? -1;
-                      return quantity < (adding ? 1 : 0) ||
-                              quantity > 1000000000
-                          ? 'Enter a valid whole number.'
-                          : null;
-                    },
-                  );
-                  if (units == null) return;
-                  amount = int.parse(units);
-                }
-                if (mounted) {
-                  await change(
-                    () => repo.stock(
-                      storeId,
-                      item['id'] as int,
-                      action == 'add' ? 'add' : 'set',
-                      amount,
-                    ),
-                  );
-                }
-              },
-            ),
-          ),
+  Widget stock(List<Json> items) => DashboardPage(
+    title: 'Stock management',
+    description:
+        'Check availability and update quantities for your active store.',
+    metrics: [
+      (
+        label: 'Units in stock',
+        value: items.fold<int>(
+          0,
+          (total, item) => total + (item['stock'] as int),
         ),
+        icon: Icons.warehouse_outlined,
+      ),
+      (
+        label: 'Out of stock',
+        value: items.where((item) => item['stock'] == 0).length,
+        icon: Icons.warning_amber_outlined,
+      ),
+    ],
+    children: [
+      ...dashboardRows(
+        icon: Icons.warehouse_outlined,
+        empty: 'Add a product to start managing stock.',
+        rows: [
+          for (final item in items)
+            ListTile(
+              leading: ProductPhoto(
+                api: repo.api,
+                id: item['photo_id'] as int?,
+              ),
+              title: Text(item['name'] as String),
+              subtitle: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('${item['stock']} units'),
+                  DashboardStatus(
+                    item['stock'] == 0 ? 'out of stock' : 'in stock',
+                  ),
+                ],
+              ),
+              trailing: PopupMenuButton<String>(
+                enabled: !working,
+                tooltip: 'Manage stock',
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'add', child: Text('Add stock')),
+                  PopupMenuItem(value: 'set', child: Text('Edit stock')),
+                  PopupMenuItem(value: 'clear', child: Text('Clear stock')),
+                ],
+                onSelected: (action) async {
+                  final storeId = store!;
+                  final int amount;
+                  if (action == 'clear') {
+                    if (!await confirm(
+                      context,
+                      'Clear stock for ${item['name']}?',
+                      'Clear stock',
+                    )) {
+                      return;
+                    }
+                    amount = 0;
+                  } else {
+                    final adding = action == 'add';
+                    final units = await prompt(
+                      context,
+                      adding ? 'Add stock' : 'Edit stock',
+                      adding ? 'Units to add' : 'Units in stock',
+                      initial: adding ? '' : '${item['stock']}',
+                      validate: (value) {
+                        final quantity = int.tryParse(value) ?? -1;
+                        return quantity < (adding ? 1 : 0) ||
+                                quantity > 1000000000
+                            ? 'Enter a valid whole number.'
+                            : null;
+                      },
+                    );
+                    if (units == null) return;
+                    amount = int.parse(units);
+                  }
+                  if (mounted) {
+                    await change(
+                      () => repo.stock(
+                        storeId,
+                        item['id'] as int,
+                        action == 'add' ? 'add' : 'set',
+                        amount,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ),
+        ],
+      ),
     ],
   );
 
-  Widget deliveries(List<Json> items) => PageList(
+  Widget deliveries(List<Json> items) => DashboardPage(
+    title: 'Deliveries',
+    description: 'Confirm incoming orders and mark them out for delivery.',
+    metrics: [
+      (
+        label: 'Awaiting confirmation',
+        value: items.where((item) => item['status'] == 'placed').length,
+        icon: Icons.receipt_long_outlined,
+      ),
+      (
+        label: 'Ready to dispatch',
+        value: items.where((item) => item['status'] == 'confirmed').length,
+        icon: Icons.inventory_2_outlined,
+      ),
+      (
+        label: 'On delivery',
+        value: items.where((item) => item['status'] == 'on_delivery').length,
+        icon: Icons.local_shipping_outlined,
+      ),
+    ],
     children: [
-      const SectionTitle('Deliveries'),
-      if (items.isEmpty) const Text('No orders for this store yet.'),
+      if (items.isEmpty)
+        const DashboardEmpty(
+          message: 'No orders for this store yet.',
+          icon: Icons.local_shipping_outlined,
+        ),
       for (final order in items)
-        OrderTile(
-          order,
-          seller: true,
-          act: (action) =>
-              change(() => repo.transition(order['id'] as int, action)),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: OrderTile(
+            order,
+            seller: true,
+            working: working,
+            act: (action) =>
+                change(() => repo.transition(order['id'] as int, action)),
+          ),
         ),
     ],
   );
@@ -321,7 +423,7 @@ class _ProductFormState extends State<_ProductForm> {
 
   String? requiredText(String? value, int limit) =>
       value == null || value.trim().isEmpty || value.trim().length > limit
-      ? 'Enter 1–$limit characters.'
+      ? 'Enter between 1 and $limit characters.'
       : null;
 
   int? parsePrice(String? value) {
@@ -336,6 +438,7 @@ class _ProductFormState extends State<_ProductForm> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    icon: const Icon(Icons.inventory_2_outlined),
     title: Text(widget.item == null ? 'Add product' : 'Edit product'),
     content: SizedBox(
       width: 380,
@@ -344,6 +447,7 @@ class _ProductFormState extends State<_ProductForm> {
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               InputField(
                 label: 'Name',
@@ -383,9 +487,13 @@ class _ProductFormState extends State<_ProductForm> {
                 ],
                 onChanged: (value) => category = value!,
               ),
-              TextButton.icon(
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
                 icon: const Icon(Icons.image_outlined),
-                label: Text(photo?.name ?? 'Choose product photo'),
+                label: Text(
+                  photo?.name ?? 'Choose product photo',
+                  overflow: TextOverflow.ellipsis,
+                ),
                 onPressed: () async {
                   final file = await files.pick(
                     context,
@@ -401,7 +509,13 @@ class _ProductFormState extends State<_ProductForm> {
                   errorBuilder: (_, _, _) =>
                       const Text('Image preview unavailable'),
                 ),
-              if (widget.item == null) const Text('Starting stock · 0 units'),
+              if (widget.item == null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Starting stock: 0 units. Add inventory in Stock after saving.',
+                  ),
+                ),
             ],
           ),
         ),
