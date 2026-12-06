@@ -52,12 +52,15 @@ Future<void> main(List<String> args) async {
   final servePortal = portal.existsSync()
       ? createStaticHandler(portal.path, defaultDocument: 'index.html')
       : null;
-  final Handler handler = (request) {
+  final Handler handler = (request) async {
     if (request.url.path.startsWith('api/v1/'))
       return api(request.change(path: 'api/v1/'));
-    return servePortal == null
-        ? Response.notFound('Build the MITT portal or use /api/v1/health.')
-        : servePortal(request);
+    if (servePortal == null) {
+      return Response.notFound('Build the MITT portal or use /api/v1/health.');
+    }
+    // Flutter reuses asset URLs across builds, including its icon font.
+    final response = await servePortal(request);
+    return response.change(headers: {'cache-control': 'no-cache'});
   };
   final server = await shelf_io.serve(
     handler,

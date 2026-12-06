@@ -54,7 +54,7 @@ Set `DB_PASSWORD` to the password you chose for `mitt_app` and save the file. Th
 
 ```powershell
 flutter pub get
-flutter build web --target lib/main_portal.dart
+flutter build web --no-tree-shake-icons --target lib/main_portal.dart
 ```
 
 From the same PowerShell window, change to the `backend` folder and apply the database migrations:

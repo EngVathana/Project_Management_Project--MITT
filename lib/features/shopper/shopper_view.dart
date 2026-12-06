@@ -137,36 +137,73 @@ class _ShopperViewState extends State<ShopperView> {
         ),
         SectionTitle(store!['name'] as String),
         if (items.isEmpty) const Text('This store has no products yet.'),
-        for (final item in items)
-          Card(
-            child: ListTile(
-              leading: ProductPhoto(
-                api: repo.api,
-                id: item['photo_id'] as int?,
-              ),
-              title: Text(item['name'] as String),
-              isThreeLine: true,
-              subtitle: Text(
-                "${item['description']}\n${money(item['price_minor'] as int)} · ${item['stock']} available",
-              ),
-              trailing: IconButton(
-                tooltip: 'Add to cart',
-                icon: const Icon(Icons.add_shopping_cart),
-                onPressed:
-                    cart.quantity(item['id'] as int) >= (item['stock'] as int)
-                    ? null
-                    : () {
-                        notify(
-                          context,
-                          cart.add({...item, 'store_name': store!['name']}) ??
-                              'Added to cart.',
-                        );
-                      },
-              ),
-            ),
-          ),
+        for (final item in items) productCard(item),
       ],
     ),
+  );
+
+  Widget productCard(Json item) {
+    final id = item['id'] as int;
+    final quantity = cart.quantity(id);
+    final canAdd = !cart.checkingOut && quantity < (item['stock'] as int);
+    void add({bool showConfirmation = false}) {
+      final error = cart.add({...item, 'store_name': store!['name']});
+      if (error != null || showConfirmation) {
+        notify(context, error ?? 'Added to cart.');
+      }
+    }
+
+    return Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          ListTile(
+            leading: ProductPhoto(api: repo.api, id: item['photo_id'] as int?),
+            title: Text(item['name'] as String),
+            isThreeLine: true,
+            subtitle: Text(
+              "${item['description']}\n${money(item['price_minor'] as int)} · ${item['stock']} available",
+            ),
+            trailing: IconButton(
+              tooltip: 'Add to cart',
+              icon: const Icon(Icons.add_shopping_cart),
+              onPressed: canAdd ? () => add(showConfirmation: true) : null,
+            ),
+          ),
+          if (quantity > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 12, bottom: 4),
+              child: quantityControls(
+                id,
+                quantity,
+                canAdd ? () => add() : null,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget quantityControls(int id, int quantity, VoidCallback? increase) => Wrap(
+    alignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      TextButton(
+        onPressed: cart.checkingOut ? null : () => cart.remove(id, all: true),
+        child: const Text('Remove'),
+      ),
+      IconButton(
+        tooltip: 'Decrease quantity',
+        onPressed: cart.checkingOut ? null : () => cart.remove(id),
+        icon: const Icon(Icons.remove),
+      ),
+      Text('$quantity', semanticsLabel: 'Quantity: $quantity'),
+      IconButton(
+        tooltip: 'Increase quantity',
+        onPressed: increase,
+        icon: const Icon(Icons.add),
+      ),
+    ],
   );
 
   Widget cartView() => PageList(
@@ -196,36 +233,16 @@ class _ShopperViewState extends State<ShopperView> {
                       ),
                     ],
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: cart.checkingOut
-                            ? null
-                            : () => cart.remove(
-                                line.product['id'] as int,
-                                all: true,
-                              ),
-                        child: const Text('Remove'),
-                      ),
-                      IconButton(
-                        tooltip: 'Decrease quantity',
-                        onPressed: cart.checkingOut
-                            ? null
-                            : () => cart.remove(line.product['id'] as int),
-                        icon: const Icon(Icons.remove),
-                      ),
-                      Text('${line.quantity}'),
-                      IconButton(
-                        tooltip: 'Increase quantity',
-                        onPressed:
-                            cart.checkingOut ||
-                                line.quantity >= (line.product['stock'] as int)
-                            ? null
-                            : () => cart.add(line.product),
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: quantityControls(
+                      line.product['id'] as int,
+                      line.quantity,
+                      cart.checkingOut ||
+                              line.quantity >= (line.product['stock'] as int)
+                          ? null
+                          : () => cart.add(line.product),
+                    ),
                   ),
                 ],
               ),

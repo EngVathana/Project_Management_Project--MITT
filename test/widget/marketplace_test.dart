@@ -56,6 +56,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Kibble'), findsOneWidget);
     expect(requests, contains('/api/v1/stores/2/products'));
+
+    final add = find.byTooltip('Add to cart');
+    final increase = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Increase quantity',
+    );
+    final decrease = find.byTooltip('Decrease quantity');
+    expect(increase, findsNothing);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(increase).dy,
+      greaterThan(tester.getBottomLeft(add).dy),
+    );
+    expect(find.text('1'), findsWidgets);
+    await tester.tap(increase);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(increase).onPressed, isNull);
+    await tester.tap(decrease);
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(increase).onPressed, isNotNull);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(increase, findsNothing);
   });
 
   testWidgets(
